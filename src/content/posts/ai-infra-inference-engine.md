@@ -1,11 +1,12 @@
 ---
 title: 推理引擎入门
 date: 2026-11-23
+updated: 2026-12-01
 description: 用 nano-vLLM 走一遍请求从输入到输出的过程，认识推理引擎中的调度、KV 缓存、模型执行与采样。
 tags: [nano-vLLM, 推理, KV Cache, CUDA]
 category: AI Infra
 episode: 10
-draft: true
+draft: false
 lang: zh_CN
 ---
 
@@ -42,6 +43,8 @@ nano-vLLM 把这些工作拆成了几块容易顺着读的代码。本文以提�
 第一条请求入队前，[ModelRunner](https://github.com/GeeeekExplorer/nano-vllm/blob/bb823b3e06983d71485a8e1f23715ebd87d98ef8/nanovllm/engine/model_runner.py#L17-L39) 已经读好模型配置、建好 Qwen3 并从本地 safetensors 装入权重。装载时，原来分别保存的 Q、K、V 权重会填进同一份融合参数，前向时可以用一次投影算出来。
 
 接着用假序列跑一轮 prefill 预热，记录前向的显存峰值。剩余预算用来预分配 KV 池。一个块要给每层存 K 和 V，它的大小由层数、块内位置数、当前 GPU 上的 KV 头数、头维度和数据类型决定。块池一次建好，后续请求领到的是块编号。
+
+图中的 `enforce_eager` 决定是否强制直接执行模型前向，会在 [CUDA Graph](#cuda-graph) 一节中详细解释，在此之前可以忽略。
 
 # 批次调度
 
@@ -95,7 +98,7 @@ Decode 简单一些，每条序列只送上一轮生成的最后一个 token，�
 
 # 生成实测
 
-把前面的一长一短两条请求放到 `ms33` 上跑一遍。模型用 Qwen3-0.6B，单张 RTX 4090，执行器走 eager 路径。A 的输入长 300 个 token，B 长 268 个，前 256 个完全相同，刚好占一个 KV 块。把每轮 prefill 的预算设成 192 个 token，A 和 B 分别生成 3 个和 2 个 token。
+在单张 RTX 4090 上用 Qwen3-0.6B 实测这两条请求，设置 `enforce_eager=True`。A 的输入长 300 个 token，B 长 268 个，前 256 个完全相同，刚好占一个 KV 块。`max_num_batched_tokens` 设为 192，A 和 B 分别生成 3 个和 2 个 token。
 
 | 轮次 | 阶段 | 本轮送入模型的 token 数 | 累计已提交输出 A / B | 轮末状态 |
 | --- | --- | --- | --- | --- |
@@ -115,7 +118,7 @@ Decode 简单一些，每条序列只送上一轮生成的最后一个 token，�
 
 Decode 的计算步骤高度重复：每一轮都要启动一串 GPU 算子。nano-vLLM [提前捕获](https://github.com/GeeeekExplorer/nano-vllm/blob/bb823b3e06983d71485a8e1f23715ebd87d98ef8/nanovllm/engine/model_runner.py#L222-L257)几种批量大小的模型前向。假设这轮有 3 条序列，就选能容纳它们的 4 槽图，把 token 和地址写进固定缓冲区，再重放。填充槽位标成 `-1`，写缓存时跳过。
 
-[路径选择](https://github.com/GeeeekExplorer/nano-vllm/blob/bb823b3e06983d71485a8e1f23715ebd87d98ef8/nanovllm/engine/model_runner.py#L195-L212)在执行器里。Prefill、强制 eager 或批量超过 512 时直接前向。图重放只包住模型前向，词表投影和采样仍在图外。
+[路径选择](https://github.com/GeeeekExplorer/nano-vllm/blob/bb823b3e06983d71485a8e1f23715ebd87d98ef8/nanovllm/engine/model_runner.py#L195-L212)在执行器里。Prefill、`enforce_eager=True` 或批量超过 512 时直接前向。`enforce_eager` 默认为 `False`，常规 decode 会使用提前捕获的图。图重放只包住模型前向，词表投影和采样仍在图外。
 
 # 张量并行
 
