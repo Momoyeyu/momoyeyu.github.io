@@ -13,6 +13,8 @@ import rehypeAutolinkHeadings from "rehype-autolink-headings";
 import rehypeComponents from "rehype-components"; /* Render the custom directive content */
 import rehypeKatex from "rehype-katex";
 import rehypeSlug from "rehype-slug";
+import remarkCjkFriendly from "remark-cjk-friendly";
+import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import remarkDirective from "remark-directive"; /* Handle directives */
 import remarkGithubAdmonitionsToDirectives from "remark-github-admonitions-to-directives";
 import remarkMath from "remark-math";
@@ -190,6 +192,8 @@ export default defineConfig({
 	],
 	markdown: {
 		remarkPlugins: [
+			remarkCjkFriendly,
+			remarkCjkFriendlyGfmStrikethrough,
 			remarkMermaid,
 			remarkMath,
 			remarkReadingTime,

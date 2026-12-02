@@ -3,10 +3,11 @@ import { getSortedPosts } from "@utils/content-utils";
 import { url } from "@utils/url-utils";
 import type { APIContext } from "astro";
 import MarkdownIt from "markdown-it";
+import markdownItCjkFriendly from "markdown-it-cjk-friendly";
 import sanitizeHtml from "sanitize-html";
 import { siteConfig } from "@/config";
 
-const parser = new MarkdownIt();
+const parser = new MarkdownIt().use(markdownItCjkFriendly);
 
 function stripInvalidXmlChars(str: string): string {
 	return str.replace(
